@@ -6,13 +6,17 @@ const cv = @import("zopencv"); // OpenCV for camera feed
 
 /// Enum for what to display on screen
 const DisplayMode = enum {
+    /// Display just the painting and brush
     Painting,
+    /// Display just the camera
     Camera,
+    /// Display just the brush and camera
     Brush,
+    /// Display the painting on the camera and the brush
     Both,
 };
 
-// Calculate sum of difference of red green and blue
+/// Calculate sum of absolute difference of red green and blue
 fn colorDiff(c1: rl.Color, c2: rl.Color) i32 {
     const dr = @as(i32, c1.r) - @as(i32, c2.r);
     const dg = @as(i32, c1.g) - @as(i32, c2.g);
@@ -40,7 +44,7 @@ fn setPixel(buf: [*]u8, stride: usize, x: usize, y: usize, color: rl.Color) void
     buf[off + 2] = color.b;
 }
 
-/// Finds the largest floodfill region in an image buffer
+/// Finds the largest floodfill region in a u8 buffer; Pixels are counted in floodfill if their color distance from target color is less than tol; output is returned through region parameter; regions smaller than min_size are thrown away
 fn getLargestRegion(buf: [*]u8, width: usize, height: usize, tol: usize, target_color: rl.Color, min_size: usize, allocator: std.mem.Allocator, region: *std.AutoHashMapUnmanaged(usize, void)) !void {
     const stride = width * 3;
     var visited: []bool = try allocator.alloc(bool, width * height);
@@ -98,8 +102,8 @@ fn getLargestRegion(buf: [*]u8, width: usize, height: usize, tol: usize, target_
 }
 
 pub fn main(init: std.process.Init) !void {
-    var cap = try cv.videoio.VideoCapture.init(); // open camera
-    defer cap.deinit(); // deinitialize camera at end of main
+    var cap = try cv.videoio.VideoCapture.init();
+    defer cap.deinit();
 
     if (!cap.openDevice(0) or !cap.isOpened()) {
         std.debug.print("No camera found\n", .{});
@@ -121,7 +125,7 @@ pub fn main(init: std.process.Init) !void {
 
     rl.initWindow(width, height, "Painter"); // Initialize raylib window with camera dimensions
     defer rl.closeWindow();
-    rl.setTargetFPS(60); // Target 60fps
+    rl.setTargetFPS(60);
 
     // Grab one frame to build the texture at the right size and format
     if (!cap.read(&frame) or frame.empty()) {
@@ -153,8 +157,8 @@ pub fn main(init: std.process.Init) !void {
     var paint_color: rl.Color = rl.Color.green;
     const slider_rect = rl.Rectangle{ .x = 80, .y = 40, .width = 200, .height = 20 }; // tolerance slider
     const picker_area = rl.Rectangle{ .x = 10, .y = 80, .width = 150 + 30, .height = 150 }; // paint color picker
-    var region: std.AutoHashMapUnmanaged(usize, void) = .empty; // Hashmap for paintbrush region (stores indices in u8 buffer)
-    var painting: std.AutoHashMapUnmanaged(usize, void) = .empty; // Hashmap for painting region (stores indices in u8 buffer)
+    var region: std.AutoHashMapUnmanaged(usize, void) = .empty; // Hashmap for paintbrush region (stores pixel indices)
+    var painting: std.AutoHashMapUnmanaged(usize, void) = .empty; // Hashmap for painting region (stores pixel indices)
     defer region.deinit(init.gpa);
     defer painting.deinit(init.gpa);
     while (!rl.windowShouldClose()) { // while window not being closed (also checks if esc is pressed)
@@ -189,13 +193,13 @@ pub fn main(init: std.process.Init) !void {
             is_painting = !is_painting;
         } else if (rl.isKeyPressed(.c)) { // clear on c
             painting.clearAndFree(init.gpa);
-        } else if (rl.isKeyPressed(.one)) { // display painting and camera on 1
+        } else if (rl.isKeyPressed(.one)) {
             display_mode = .Both;
-        } else if (rl.isKeyPressed(.two)) { // display just camera on 2
+        } else if (rl.isKeyPressed(.two)) {
             display_mode = .Camera;
-        } else if (rl.isKeyPressed(.three)) { // display just painting on 3
+        } else if (rl.isKeyPressed(.three)) {
             display_mode = .Painting;
-        } else if (rl.isKeyPressed(.four)) { // display just camera and brush not painting on 4
+        } else if (rl.isKeyPressed(.four)) {
             display_mode = .Brush;
         } else if ((rl.isKeyDown(.left_control) or rl.isKeyDown(.right_control)) and rl.isKeyPressed(.s)) { // save image on ctrl s
             save_requested = true;
@@ -250,20 +254,20 @@ pub fn main(init: std.process.Init) !void {
             save_requested = false;
         }
 
-        rl.updateTexture(texture, output_image); // send image to gpu
+        rl.updateTexture(texture, output_image);
 
         rl.beginDrawing();
         rl.clearBackground(rl.Color.white);
-        rl.drawTexture(texture, 0, 0, rl.Color.white); // draw texture
+        rl.drawTexture(texture, 0, 0, rl.Color.white);
 
         rl.drawRectangle(mousex - @divTrunc(cursor_width, 2), mousey - @divTrunc(cursor_thickness, 2), cursor_width, cursor_thickness, rl.Color.black); // draw horizontal part of cursor
         rl.drawRectangle(mousex - @divTrunc(cursor_thickness, 2), mousey - @divTrunc(cursor_width, 2), cursor_thickness, cursor_width, rl.Color.black); // draw vertical part of cursor
 
         rl.drawFPS(10, 10); // draw fps number in top left
 
-        _ = rg.slider(.{ .x = 80, .y = 40, .width = 200, .height = 20 }, "Tolerance", "", &tol_f, 0, 300); // draw slider
-        _ = rg.colorPicker(.{ .x = 10, .y = 80, .width = 150, .height = 150 }, "", &paint_color); // draw color picker
-        rl.endDrawing(); // present image
+        _ = rg.slider(.{ .x = 80, .y = 40, .width = 200, .height = 20 }, "Tolerance", "", &tol_f, 0, 300);
+        _ = rg.colorPicker(.{ .x = 10, .y = 80, .width = 150, .height = 150 }, "", &paint_color); 
+        rl.endDrawing();
     }
 
     std.debug.print("Done\n", .{});
